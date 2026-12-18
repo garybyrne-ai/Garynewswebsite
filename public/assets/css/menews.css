@@ -1544,3 +1544,10 @@ body{overflow-x:clip}
 .settingsgroup>summary .mono{font-size:.72rem;color:var(--muted);font-weight:400;letter-spacing:0}
 .settingsgroup>summary b{font-weight:700}
 .settingsgroup[hidden]{display:none}
+
+/* The local angle panel: fields stack, and the writing box gets real room. */
+#angle-modal .modal__body > label{display:flex;flex-direction:column;gap:6px;margin:16px 0 0;font:600 .68rem/1 var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+#angle-modal textarea,#angle-modal input{width:100%;background:var(--bg-2);border:1px solid var(--line-2);border-radius:10px;padding:11px 13px;color:var(--ink);font:400 .95rem/1.6 var(--body);letter-spacing:0;text-transform:none}
+#angle-modal textarea{resize:vertical;min-height:200px}
+#angle-modal .form__actions{margin-top:18px}
+#angle-modal #angle-count{margin:8px 0 0}

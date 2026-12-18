@@ -33,6 +33,27 @@
       <div class="stats" id="stats" style="margin-bottom:22px"></div>
       <p class="mono" id="wire-last" style="color:var(--muted);margin-bottom:18px"></p>
 
+      <div class="modal" id="angle-modal" role="dialog" aria-modal="true" aria-labelledby="angle-title" hidden>
+        <div class="modal__box modal__box--wide">
+          <header class="modal__head"><h2 id="angle-title">What this means locally</h2><button class="iconbtn" type="button" data-close aria-label="Close">&times;</button></header>
+          <div class="modal__body">
+            <div class="trustnote" id="angle-source"></div>
+            <p class="form__hint">This is ME's own reporting, published under the headline with a link to the publisher. It is not a summary of their article — we have no licence to republish that, and a page that restates someone else's reporting is scraped content as far as Google is concerned. Write what it means <b>here</b>: who it affects, which body decides it, what happens next.</p>
+            <label class="form-label" id="angle-steer-wrap" hidden>Tell the assistant what to focus on (optional)<input id="angle-steer" maxlength="300" placeholder="e.g. the knock-on for Bray commuters"></label>
+            <label class="form-label">The local angle
+              <textarea id="angle-text" rows="9" placeholder="Write what this means in your county, or press Draft with Claude for a starting point to rewrite."></textarea>
+            </label>
+            <p class="form__hint" id="angle-count"></p>
+            <p class="form__result" id="angle-result"></p>
+            <div class="form__actions">
+              <button class="btn btn--ghost" type="button" id="angle-draft" hidden>Draft with Claude</button>
+              <button class="btn btn--primary" type="button" id="angle-save">Save the local angle</button>
+              <button class="btn btn--ghost" type="button" data-close>Cancel</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
       <div id="view-write" class="view">
         <div class="inline" style="justify-content:space-between">
           <div><h1 id="write-title">Write a story</h1><p class="pagehead__blurb">The desk's own reporting, a business spotlight or a blog post. It publishes under your byline.</p></div>
@@ -151,6 +172,7 @@
       <div id="view-settings" class="view">
         <h1>Settings</h1><p class="pagehead__blurb">Prices, analytics, search engines, the wire's display mode, WhatsApp numbers and the ownership page. Administrators only.</p>
         <div class="filters"><input id="settings-find" type="search" placeholder="Find a setting — try analytics, Google, price, WhatsApp…" autocomplete="off" style="min-width:min(420px,100%)"><span class="mono" id="settings-count" style="color:var(--muted)"></span></div>
+        <div class="panel" id="assist"></div>
         <div class="panel" id="maildelivery"></div>
         <div class="panel" id="gateways"></div>
         <form class="form" id="settings-form"><div id="settings-grid"></div><div class="form__actions"><button class="btn btn--primary" type="submit">Save settings</button></div><p class="form__result" id="settings-result"></p></form>

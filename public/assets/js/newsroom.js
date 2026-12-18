@@ -133,6 +133,86 @@
     } catch (err) { toast(err.message); }
   });
 
+  /* ---- the local angle on a curated headline ---- */
+  // The site runtime keeps its modal helpers inside its own closure, so the newsroom
+  // opens and closes this one itself.
+  function showModal(id) {
+    const m = $('#' + id);
+    if (!m) return;
+    m.hidden = false;
+    document.body.style.overflow = 'hidden';
+    const f = m.querySelector('textarea,input:not([type=hidden])');
+    if (f) setTimeout(() => f.focus(), 50);
+  }
+  function closeModals() {
+    $$('.modal').forEach(m => { m.hidden = true; });
+    document.body.style.overflow = '';
+  }
+  $$('#angle-modal [data-close]').forEach(b => b.addEventListener('click', closeModals));
+  document.addEventListener('keydown', e => {
+    if (e.key === 'Escape' && !$('#angle-modal').hidden) closeModals();
+  });
+
+  let angleFor = null, angleRow = null, angleTarget = 60;
+  const angleWords = t => (t.trim() ? t.trim().split(/\s+/).length : 0);
+
+  function angleCount() {
+    const n = angleWords($('#angle-text').value);
+    const el = $('#angle-count');
+    el.innerHTML = n >= angleTarget
+      ? `<b class="is-good">${n} words</b> — enough for this page to be indexed as ours.`
+      : `<b>${n} words</b> — ${angleTarget - n} more and this page can be indexed as ours (Settings → Wire).`;
+  }
+  $('#angle-text').addEventListener('input', angleCount);
+
+  async function openAngle(id, row) {
+    angleFor = id; angleRow = row;
+    const s = await api('/api/admin/compose/' + id).catch(() => ({}));
+    $('#angle-text').value = s.desk_take || '';
+    $('#angle-steer').value = '';
+    $('#angle-result').textContent = '';
+    $('#angle-result').classList.remove('is-error');
+    $('#angle-source').innerHTML = `<b>${esc(s.title || '')}</b><span class="sub">The headline and summary belong to the publisher. Everything you write below is ME's.</span>`;
+    let assist = {};
+    try { assist = await api('/api/admin/assist'); } catch (e) { }
+    angleTarget = assist.target_words || 60;
+    $('#angle-draft').hidden = !assist.configured;
+    $('#angle-steer-wrap').hidden = !assist.configured;
+    angleCount();
+    showModal('angle-modal');
+  }
+
+  $('#angle-draft').addEventListener('click', async e => {
+    const out = $('#angle-result');
+    out.classList.remove('is-error');
+    out.textContent = 'Drafting…';
+    e.target.disabled = true;
+    try {
+      const j = await api('/api/admin/stories/' + angleFor + '/draft-angle', { method: 'POST', body: fd({ steer: $('#angle-steer').value }) });
+      $('#angle-text').value = j.draft;
+      angleCount();
+      out.innerHTML = `Draft from ${esc(j.model)}, ${j.words} words. <b>Rewrite it before saving</b> — anything in [square brackets] is a fact it could not know and you need to check. It publishes under your name.`;
+    } catch (err) { out.classList.add('is-error'); out.textContent = err.message; }
+    e.target.disabled = false;
+  });
+
+  $('#angle-save').addEventListener('click', async e => {
+    const text = $('#angle-text').value;
+    e.target.disabled = true;
+    try {
+      await api('/api/admin/stories/' + angleFor + '/edit', { method: 'POST', body: fd({
+        category: $('[data-cat]', angleRow).value, county: $('[data-county]', angleRow).value,
+        label: $('[data-label]', angleRow).value,
+        is_featured: $('[data-featured]', angleRow).checked ? '1' : '0',
+        desk_take: text }) });
+      const n = angleWords(text);
+      toast(n >= angleTarget ? `Saved — ${n} words, enough to index` : `Saved — ${n} words (${angleTarget} needed to index)`);
+      closeModals();
+      loadStories();
+    } catch (err) { $('#angle-result').classList.add('is-error'); $('#angle-result').textContent = err.message; }
+    e.target.disabled = false;
+  });
+
   /* ---- writing desk ---- */
   let writeReady = false;
   function loadWrite() {
@@ -217,21 +297,7 @@
     const id = row.dataset.id;
     try {
       if (e.target.hasAttribute('data-angle')) {
-        const current = await api('/api/admin/compose/' + id).catch(() => ({}));
-        const text = prompt(
-          'What this means locally — ME\u2019s own reporting on this headline.\n\n'
-          + 'The publisher\u2019s headline stays theirs and keeps its link. Write at least 60 words of\n'
-          + 'your own (context, who it affects locally, what happens next) and, in commentary mode,\n'
-          + 'this page becomes yours to index.\n',
-          current.desk_take || '');
-        if (text === null) return;
-        await api('/api/admin/stories/' + id + '/edit', { method: 'POST', body: fd({
-          category: $('[data-cat]', row).value, county: $('[data-county]', row).value,
-          label: $('[data-label]', row).value, is_featured: $('[data-featured]', row).checked ? '1' : '0',
-          desk_take: text }) });
-        const words = text.trim() ? text.trim().split(/\s+/).length : 0;
-        toast(words >= 60 ? `Saved — ${words} words, enough to index` : `Saved — ${words} words (60 needed to index)`);
-        loadStories();
+        await openAngle(id, row);
       } else if (e.target.hasAttribute('data-write')) {
         await writeLoad(id);
       } else if (e.target.hasAttribute('data-save')) {
@@ -458,8 +524,54 @@
       });
     } catch (e) { box.hidden = true; }
   }
+  async function loadAssist() {
+    const box = $('#assist');
+    try {
+      const a = await api('/api/admin/assist');
+      const f = a.fields.ANTHROPIC_API_KEY || {};
+      box.hidden = false;
+      box.innerHTML = `
+        <header class="panel__head"><span class="kicker">Newsroom assistant</span><span class="mono">${a.configured ? 'KEY STORED · ' + esc(a.model) : 'NOT CONFIGURED'}</span></header>
+        <p class="form__hint">Powers the <b>Draft with Claude</b> button on a curated wire headline, which drafts ME's own local angle for an editor to rewrite and sign. It never summarises the publisher's article and never saves or publishes anything by itself. Roughly half a cent a draft on Opus.</p>
+        <form class="form" id="assist-form">
+          <div class="settingsgrid">
+            <label>Anthropic API key${f.set ? ` <small class="form__hint">stored as ${esc(f.masked || '····')}</small>` : ''}
+              <input name="ANTHROPIC_API_KEY" type="password" autocomplete="off" placeholder="${f.set ? 'leave blank to keep the stored key' : 'sk-ant-…'}">
+              <small class="form__hint">From console.anthropic.com → API keys. Encrypted at rest, never shown again.</small>
+            </label>
+            <label>Model<select name="assist_model">${a.models.map(m => `<option value="${esc(m)}" ${m === a.model ? 'selected' : ''}>${esc(m)}</option>`).join('')}</select></label>
+          </div>
+          <div class="form__actions">
+            <button class="btn btn--primary" type="submit">Save</button>
+            <button class="btn btn--ghost" type="button" id="assist-test" ${a.configured ? '' : 'disabled'}>Test the connection</button>
+            ${f.set ? '<button class="btn btn--ghost" type="button" id="assist-clear">Remove the key</button>' : ''}
+            <span class="form__hint">${a.last_used_at ? 'Last used ' + fmt(a.last_used_at) : 'Not used yet'}</span>
+          </div>
+          <p class="form__result" id="assist-result"></p>
+        </form>`;
+      $('#assist-form').addEventListener('submit', async e => {
+        e.preventDefault();
+        const out = $('#assist-result'); out.classList.remove('is-error'); out.textContent = 'Saving…';
+        try { await api('/api/admin/assist', { method: 'POST', body: new FormData(e.target) }); toast('Newsroom assistant saved'); loadAssist(); }
+        catch (err) { out.classList.add('is-error'); out.textContent = err.message; }
+      });
+      $('#assist-test')?.addEventListener('click', async e => {
+        const out = $('#assist-result'); out.classList.remove('is-error'); out.textContent = 'Checking…';
+        e.target.disabled = true;
+        try { const j = await api('/api/admin/assist/test', { method: 'POST' }); out.textContent = j.message; }
+        catch (err) { out.classList.add('is-error'); out.textContent = err.message; }
+        e.target.disabled = false;
+      });
+      $('#assist-clear')?.addEventListener('click', async () => {
+        if (!confirm('Remove the stored Anthropic key? The Draft with Claude button stops working until a new one is added.')) return;
+        try { await api('/api/admin/assist', { method: 'POST', body: fd({ clear_ANTHROPIC_API_KEY: '1' }) }); toast('Key removed'); loadAssist(); }
+        catch (err) { toast(err.message); }
+      });
+    } catch (e) { box.hidden = true; }
+  }
+
   async function loadSettings() {
-    loadMail(); loadGateways();
+    loadAssist(); loadMail(); loadGateways();
     try {
       const s = await api('/api/admin/settings');
       const groups = {};
@@ -500,7 +612,7 @@
     // Email delivery and the payment gateways are panels of their own above the grid. They
     // are settings too, so a search for "brevo" or "stripe" must keep them and a search for
     // "analytics" must get them out of the way instead of burying the match below them.
-    ['#maildelivery', '#gateways'].forEach(sel => {
+    ['#assist', '#maildelivery', '#gateways'].forEach(sel => {
       const panel = $(sel);
       if (panel) panel.hidden = !!q && !panel.textContent.toLowerCase().includes(q);
     });
@@ -508,7 +620,7 @@
     if (count) count.textContent = q ? `${shown} of ${total} settings` : '';
     // Put the first match on screen rather than leaving it below the fold.
     if (q) {
-      const first = $('#settings-grid .settingsgroup:not([hidden])') || $('#maildelivery:not([hidden])');
+      const first = $('#settings-grid .settingsgroup:not([hidden])') || $('#assist:not([hidden])') || $('#maildelivery:not([hidden])');
       if (first) first.scrollIntoView({ block: 'center', behavior: 'smooth' });
     }
   }

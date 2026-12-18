@@ -405,6 +405,73 @@ final class AdminController
         return Response::json($s);
     }
 
+    /**
+      * Draft ME's own local angle on a curated wire headline. This only ever returns text
+      * to the editor's screen — it writes nothing to the story. Saving happens when the
+      * editor presses Save on the box, through the ordinary edit endpoint, under their name.
+      */
+    public static function draftAngle(Request $r, array $p): Response
+    {
+        $u = self::staff();
+        $s = Database::one('SELECT * FROM stories WHERE id=?', [$p['id']]);
+        if (!$s) {
+            throw new HttpException(404, 'Story not found');
+        }
+        if (($s['kind'] ?? '') !== 'wire') {
+            throw new HttpException(400, 'The local angle is for curated wire headlines. Our own stories are written in full under Write a story.');
+        }
+        if (!\MeNews\Services\Assist::configured()) {
+            throw new HttpException(400, 'No Anthropic API key is set. Add one under Settings → Newsroom assistant.');
+        }
+        try {
+            $out = \MeNews\Services\Assist::localAngle($s, $r->post('steer', '', 300));
+        } catch (\Throwable $e) {
+            throw new HttpException(502, $e->getMessage());
+        }
+        Audit::log($u['id'], 'story.angle.draft', 'story', $s['id'], $out['model'] . ' · ' . $out['words'] . ' words');
+        return Response::json($out + ['target_words' => \MeNews\Services\Assist::TARGET_WORDS]);
+    }
+
+    /** The newsroom assistant's settings: which model, whether a key is stored. */
+    public static function assist(Request $r): Response
+    {
+        Auth::require(['admin']);
+        return Response::json([
+            'configured' => \MeNews\Services\Assist::configured(),
+            'model' => \MeNews\Services\Assist::model(),
+            'models' => \MeNews\Services\Assist::MODELS,
+            'fields' => array_intersect_key(\MeNews\Services\Secrets::status(), ['ANTHROPIC_API_KEY' => true]),
+            'last_used_at' => Database::setting('assist_last_at', ''),
+            'target_words' => \MeNews\Services\Assist::TARGET_WORDS,
+        ]);
+    }
+
+    public static function saveAssist(Request $r): Response
+    {
+        $u = Auth::require(['admin']);
+        if ($r->post('clear_ANTHROPIC_API_KEY') === '1') {
+            \MeNews\Services\Secrets::clear('ANTHROPIC_API_KEY');
+        } elseif (($key = trim($r->post('ANTHROPIC_API_KEY', '', 500))) !== '') {
+            \MeNews\Services\Secrets::set('ANTHROPIC_API_KEY', $key);
+        }
+        $model = $r->post('assist_model', '', 60);
+        if ($model !== '' && in_array($model, \MeNews\Services\Assist::MODELS, true)) {
+            Database::setSetting('assist_model', $model);
+        }
+        Audit::log($u['id'], 'assist.save', 'settings', '', \MeNews\Services\Assist::model());
+        return self::assist($r);
+    }
+
+    public static function testAssist(Request $r): Response
+    {
+        Auth::require(['admin']);
+        try {
+            return Response::json(['ok' => true, 'message' => \MeNews\Services\Assist::test()]);
+        } catch (\Throwable $e) {
+            throw new HttpException(502, $e->getMessage());
+        }
+    }
+
     public static function users(Request $r): Response
     {
         $u = self::staff();
@@ -857,6 +924,13 @@ final class AdminController
             'archive_gate' => ['label' => 'Members\' archive gate', 'group' => 'Membership', 'type' => 'select', 'options' => ['0', '1'], 'labels' => ['0' => 'Off — every report stays free', '1' => 'On — older reports are members-only'], 'default' => '0',
                 'hint' => 'Off: every published report stays free and indexable. On: reports older than the window below are summarised for non-members — search and AI crawlers still get the full text, and the page declares the gate in its structured data.'],
             'archive_days' => ['label' => 'Free archive window (days)', 'group' => 'Membership', 'type' => 'int', 'default' => '14', 'hint' => 'Only used when the gate above is on.'],
+            'assist_model' => ['label' => 'Newsroom assistant model', 'group' => 'Newsroom assistant', 'type' => 'select',
+                'options' => \MeNews\Services\Assist::MODELS,
+                'labels' => ['claude-opus-5-5' => 'Claude Opus 5.5 — best judgement (about half a cent a draft)',
+                    'claude-sonnet-5-5' => 'Claude Sonnet 5.5 — quicker and cheaper',
+                    'claude-haiku-5-5' => 'Claude Haiku 5.5 — cheapest'],
+                'default' => 'claude-opus-5-5',
+                'hint' => 'Used by the “Draft with Claude” button on a wire story. It drafts ME\'s own local angle — never a summary of the publisher\'s article — and an editor rewrites and signs it before anything is saved. The API key goes in the panel above.'],
             'analytics_snippet' => ['label' => 'Analytics / tracking code', 'group' => 'Analytics', 'type' => 'textarea', 'default' => '', 'max' => 8000,
                 'hint' => 'Paste the whole snippet your provider gives you — Google Analytics, Google Tag Manager, Plausible, Fathom, Umami, Clarity, a Meta or TikTok pixel. '
                     . 'It goes into the <head> of every public page. It is left out of the newsroom and the dashboard so your own visits do not count as traffic.'],

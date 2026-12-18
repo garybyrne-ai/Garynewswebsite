@@ -44,6 +44,9 @@ final class Stories
             $sql .= ' AND s.kind=?';
             $args[] = $f['kind'];
         }
+        if (!empty($f['has_angle'])) {
+            $sql .= " AND COALESCE(s.desk_take,'')<>''";
+        }
         if (!empty($f['author'])) {
             $sql .= ' AND s.author_user_id=?';
             $args[] = $f['author'];

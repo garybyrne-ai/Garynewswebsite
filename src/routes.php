@@ -176,6 +176,10 @@ return static function (Router $r): void {
     $r->post('/api/admin/stories/{id:[a-f0-9]+}/edit', [Admin::class, 'edit']);
     $r->post('/api/admin/stories/{id:[a-f0-9]+}/merge', [Admin::class, 'merge']);
     // Writing original newsroom stories, as opposed to moderating what the public sends in.
+    $r->post('/api/admin/stories/{id:[a-f0-9]+}/draft-angle', [Admin::class, 'draftAngle']);
+    $r->get('/api/admin/assist', [Admin::class, 'assist']);
+    $r->post('/api/admin/assist', [Admin::class, 'saveAssist']);
+    $r->post('/api/admin/assist/test', [Admin::class, 'testAssist']);
     $r->post('/api/admin/compose', [Admin::class, 'compose']);
     $r->get('/api/admin/compose/{id:[a-f0-9]+}', [Admin::class, 'composeLoad']);
     $r->get('/api/admin/mail', [Admin::class, 'mail']);

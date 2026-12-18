@@ -27,6 +27,7 @@ final class Secrets
         'PAYPAL_WEBHOOK_ID' => ['label' => 'PayPal webhook ID', 'group' => 'paypal', 'hint' => 'Shown after you add the webhook URL to the app', 'pattern' => '/^[A-Z0-9]{10,}$/'],
         'PAYPAL_MODE' => ['label' => 'PayPal mode', 'group' => 'paypal', 'hint' => 'sandbox while testing, live when ready', 'pattern' => '/^(sandbox|live)$/'],
         'SMTP_PASS' => ['label' => 'SMTP password', 'group' => 'mail', 'hint' => 'The password or API key your mail host gave you', 'pattern' => '/^\S[\s\S]{2,255}$/'],
+        'ANTHROPIC_API_KEY' => ['label' => 'Anthropic API key', 'group' => 'assist', 'hint' => 'sk-ant-… from console.anthropic.com → API keys. Used only when an editor presses “Draft with Claude”.', 'pattern' => '/^sk-ant-[A-Za-z0-9._\-]{20,}$/'],
         'BREVO_API_KEY' => ['label' => 'Brevo API key', 'group' => 'mail', 'hint' => 'xkeysib-… from Brevo → SMTP & API → API keys', 'pattern' => '/^xkeysib-[A-Za-z0-9._\-]{10,}$/'],
     ];
 

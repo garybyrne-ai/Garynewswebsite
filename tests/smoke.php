@@ -66,7 +66,13 @@ foreach (['/', '/section/national', '/section/sport', '/county/dublin', '/search
 [$s] = http('GET', '/no-such-page', [], [], false);
 check('404 page', $s === 404);
 [$s, $rssRaw] = http('GET', '/feed/community.xml', [], [], false);
-check('RSS feed is well-formed with aggregator extensions', $s === 200 && simplexml_load_string($rssRaw) !== false && str_contains($rssRaw, 'xmlns:media') && str_contains($rssRaw, 'content:encoded'));
+// content:encoded only appears once there is an item to carry it, and a fresh install has
+// published no community story yet, so assert it only when the feed actually has one.
+$rssHasItem = str_contains($rssRaw, '<item>');
+check('RSS feed is well-formed with aggregator extensions',
+    $s === 200 && simplexml_load_string($rssRaw) !== false && str_contains($rssRaw, 'xmlns:media')
+    && (!$rssHasItem || str_contains($rssRaw, 'content:encoded')),
+    $rssHasItem ? '' : 'no community story published yet, so the feed is empty');
 [$s, $newsRaw] = http('GET', '/news-sitemap.xml', [], [], false);
 check('Google News sitemap is well-formed', $s === 200 && simplexml_load_string($newsRaw) !== false && str_contains($newsRaw, 'sitemap-news/0.9'));
 [$s, $robots] = http('GET', '/robots.txt', [], [], false);
@@ -468,6 +474,90 @@ check('cookieless analytics loads on every page view',
 http('POST', '/api/admin/settings', ['analytics_snippet' => '', 'analytics_consent' => 'consent']);
 [, $homeC] = http('GET', '/', [], [], false);
 check('with no snippet nothing is added to the page', !str_contains($homeC, 'me-analytics') && !str_contains($homeC, 'googletagmanager'));
+
+echo "\nFeeds and the local angle\n";
+// A bare curated headline stays a signpost; one we have written on becomes ours.
+[, $wireFeedRows] = http('GET', '/api/admin/stories?kind=wire&status=published&limit=2');
+if (count($wireFeedRows) >= 2) {
+    $plain = $wireFeedRows[0];
+    $withAngle = $wireFeedRows[1];
+    $feedAngle = 'Local reporting written by the desk for the smoke test, well past the sixty word floor so the '
+        . 'feed has something real of ours to carry. It names the places affected, the meeting where it is decided, '
+        . 'who feels it first and what the desk has asked the department to confirm before this page is updated again.';
+    http('POST', "/api/admin/stories/{$withAngle['id']}/edit", ['category' => $withAngle['category'], 'label' => $withAngle['verification_label'], 'desk_take' => $feedAngle]);
+
+    [$s, $la] = http('GET', '/feed/local-angle.xml', [], [], false);
+    check('the local-angle feed exists and is well-formed XML', $s === 200 && simplexml_load_string($la) !== false);
+    check('it carries the story we wrote on', str_contains($la, $withAngle['slug']));
+    check('it does NOT carry the one we have not', !str_contains($la, $plain['slug']));
+    check('the feed sends our words, not the publisher\'s summary',
+        str_contains($la, 'asked the department to confirm'));
+    check('our page is the link, and ME is the byline',
+        str_contains($la, '/story/' . $withAngle['slug']) && str_contains($la, 'ME News Ireland'));
+    check('the publisher is still credited and linked', str_contains($la, 'Headline reported by'));
+
+    [, $all] = http('GET', '/feed.xml', [], [], false);
+    check('a bare curated headline still points at its publisher',
+        preg_match('~<link>https?://(?!' . preg_quote(parse_url($base, PHP_URL_HOST), '~') . ')~', $all) === 1);
+
+    http('POST', "/api/admin/stories/{$withAngle['id']}/edit", ['category' => $withAngle['category'], 'label' => $withAngle['verification_label'], 'desk_take' => '']);
+    [, $laAfter] = http('GET', '/feed/local-angle.xml', [], [], false);
+    check('clearing the angle drops it from the feed again', !str_contains($laAfter, $withAngle['slug']));
+}
+[, $feedsPage] = http('GET', '/feeds', [], [], false);
+check('the feeds page lists the new one', str_contains($feedsPage, 'local-angle.xml'));
+
+echo "\nNewsroom assistant\n";
+// The request body and every response path are asserted in-process: a live call needs a
+// key, and the shape of what we send is the part that breaks silently.
+require_once dirname(__DIR__) . '/src/bootstrap.php';
+$payload = \MeNews\Services\Assist::payload('Headline: test');
+check('request goes to the Messages API with a supported model',
+    in_array($payload['model'], \MeNews\Services\Assist::MODELS, true), $payload['model']);
+check('thinking is not sent (always on for this model family)', !isset($payload['thinking']));
+check('temperature and top_p are not sent', !isset($payload['temperature']) && !isset($payload['top_p']));
+check('effort is set inside output_config', ($payload['output_config']['effort'] ?? '') === 'low');
+check('a refusal fallback is requested', ($payload['fallbacks'] ?? '') === 'default');
+check('the system prompt forbids summarising the source',
+    str_contains($payload['system'], 'Do NOT summarise, paraphrase or restate'));
+check('the system prompt forbids invented facts', str_contains($payload['system'], 'Invent nothing'));
+
+$ok = \MeNews\Services\Assist::parse(['model' => 'claude-opus-5-5', 'stop_reason' => 'end_turn',
+    'content' => [['type' => 'thinking', 'thinking' => ''], ['type' => 'text', 'text' => "  Bray commuters feel this first.  "]],
+    'usage' => ['input_tokens' => 420, 'output_tokens' => 130]]);
+check('a normal reply is parsed, thinking blocks skipped', $ok['draft'] === 'Bray commuters feel this first.' && $ok['words'] === 5);
+check('token usage is reported back', $ok['input_tokens'] === 420 && $ok['output_tokens'] === 130);
+
+$refused = false;
+try { \MeNews\Services\Assist::parse(['stop_reason' => 'refusal', 'stop_details' => ['category' => 'bio'], 'content' => []]); }
+catch (\Throwable $e) { $refused = str_contains($e->getMessage(), 'declined'); }
+check('a refusal (HTTP 200) is caught before reading content', $refused);
+
+$empty = false;
+try { \MeNews\Services\Assist::parse(['stop_reason' => 'end_turn', 'content' => []]); }
+catch (\Throwable $e) { $empty = true; }
+check('an empty reply raises rather than saving nothing', $empty);
+
+// Over HTTP: the endpoint must refuse the wrong kinds of story and never auto-save.
+[$s, $assist] = http('GET', '/api/admin/assist');
+check('the assistant panel is admin-only and reports its state', $s === 200 && isset($assist['configured']));
+check('the API key is never returned', !isset($assist['fields']['ANTHROPIC_API_KEY']['value']));
+[$s] = http('POST', '/api/admin/assist', ['ANTHROPIC_API_KEY' => 'nonsense']);
+check('a malformed Anthropic key is refused', $s === 400);
+[, $wireRow] = http('GET', '/api/admin/stories?kind=wire&status=published&limit=1');
+if ($wireRow) {
+    [$s, $noKey] = http('POST', '/api/admin/stories/' . $wireRow[0]['id'] . '/draft-angle');
+    check('drafting without a key fails with a clear message', $s === 400 && str_contains((string)($noKey['detail'] ?? ''), 'Anthropic API key'));
+    [, $untouched] = http('GET', '/api/admin/compose/' . $wireRow[0]['id']);
+    check('a failed draft writes nothing to the story', trim((string)($untouched['desk_take'] ?? '')) === '');
+}
+if ($pubSlug !== '') {
+    [, $community] = http('GET', '/api/admin/stories?kind=community&status=published&limit=1');
+    if ($community) {
+        [$s] = http('POST', '/api/admin/stories/' . $community[0]['id'] . '/draft-angle');
+        check('the local angle is refused on our own reporting', $s === 400);
+    }
+}
 
 [, $robots] = http('GET', '/robots.txt', [], [], false);
 check('robots.txt points at both sitemaps by absolute address', str_contains($robots, 'Sitemap: ' . $base . '/sitemap.xml') && str_contains($robots, 'Sitemap: ' . $base . '/news-sitemap.xml'));

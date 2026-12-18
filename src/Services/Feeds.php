@@ -29,6 +29,9 @@ final class Feeds
             'all' => ['title' => self::SITE, 'path' => '/feed.xml', 'filters' => [], 'blurb' => 'Every story: wire headlines linked to their publishers plus our community reporting.'],
             'community' => ['title' => self::SITE . ' — original reporting', 'path' => '/feed/community.xml', 'filters' => ['kind' => 'community'], 'blurb' => 'Only reports written for ME News by our contributors and neighbours. Use this one for Google News and Apple News.'],
         ];
+        $feeds['local-angle'] = ['title' => self::SITE . ' — our take on the wire', 'path' => '/feed/local-angle.xml',
+            'filters' => ['kind' => 'wire', 'has_angle' => true],
+            'blurb' => "Curated headlines the desk has written ME's own local angle on. The words in this feed are ours; the headline links to the publisher who reported it."];
         foreach (Categories::ALL as $name => $meta) {
             $feeds['section:' . $meta['slug']] = ['title' => self::SITE . ' — ' . $name, 'path' => '/feed/section/' . $meta['slug'] . '.xml', 'filters' => ['category' => $name], 'blurb' => $meta['blurb']];
         }
@@ -50,17 +53,34 @@ final class Feeds
 
     private static function link(array $s): string
     {
-        return $s['kind'] === 'wire' && !empty($s['source_url']) ? $s['source_url'] : absolute_url($s['url']);
+        // A bare curated headline points at the publisher: their article is the article.
+        // Once the desk has written ME's own angle on it, our page is the destination.
+        if ($s['kind'] === 'wire' && !empty($s['source_url']) && trim((string)($s['desk_take'] ?? '')) === '') {
+            return (string)$s['source_url'];
+        }
+        return absolute_url($s['url']);
     }
 
     private static function author(array $s): string
     {
-        return $s['kind'] === 'wire' ? (string)($s['source_author'] ?: $s['source_name']) : (string)($s['author_name'] ?: 'ME News community');
+        if ($s['kind'] === 'wire') {
+            return trim((string)($s['desk_take'] ?? '')) !== ''
+                ? 'ME News Ireland'
+                : (string)($s['source_author'] ?: $s['source_name']);
+        }
+        return (string)($s['author_name'] ?: 'ME News community');
     }
 
     private static function bodyHtml(array $s): string
     {
         if ($s['kind'] === 'wire') {
+            $angle = trim((string)($s['desk_take'] ?? ''));
+            if ($angle !== '') {
+                // Our words go out, not theirs, with the source credited and linked.
+                return '<p>' . nl2br(e($angle)) . '</p>'
+                    . '<p>Headline reported by <a href="' . e((string)$s['source_url']) . '">' . e((string)$s['source_name']) . '</a>. '
+                    . 'Local reporting by <a href="' . e(absolute_url($s['url'])) . '">ME News Ireland</a>.</p>';
+            }
             return '<p>' . e((string)($s['summary'] ?: '')) . '</p><p>Read the full story at <a href="' . e((string)$s['source_url']) . '">' . e((string)$s['source_name']) . '</a>.</p>';
         }
         $html = $s['image'] ? '<p><img src="' . e(absolute_url($s['image'])) . '" alt=""></p>' : '';
