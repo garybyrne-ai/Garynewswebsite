@@ -21,7 +21,9 @@ $isStaff = \MeNews\Auth::isStaff($user);
 $isApp = str_contains($bodyClass, 'page-app');
 $myCounty = \MeNews\Database::installed() ? (Visitor::county() ?? (Visitor::position() ? (\MeNews\Support\Geo::nearest(Visitor::position()['lat'], Visitor::position()['lng'])['county'] ?? null) : null)) : null;
 $countySlug = $myCounty ? slugify($myCounty) : '';
-$canonical = $canonical ?? null;
+// Never ship a page without a canonical: a page that does not name its own address lets
+// Google choose between www and non-www, and between every ?utm_ variant, on its own.
+$canonical = ($canonical ?? null) ?: canonical_url();
 $robots = $robots ?? null;
 $active = static fn(string $p, bool $prefix = false): string => ($prefix ? str_starts_with($path, $p) : $path === $p) ? 'is-active' : '';
 $primary = [

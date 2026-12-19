@@ -559,7 +559,27 @@ if ($pubSlug !== '') {
     }
 }
 
-[, $robots] = http('GET', '/robots.txt', [], [], false);
+// Every indexable page must name its own address. The notices pages carry most of this
+// site's search traffic and shipped with no canonical at all, so www and non-www competed
+// as duplicates of each other.
+$canonOf = static function (string $path) {
+    [, $html] = http('GET', $path, [], [], false);
+    preg_match('~<link rel="canonical" href="([^"]*)"~', $html, $m);
+    return $m[1] ?? '';
+};
+foreach (['/', '/about', '/notices', '/alerts', '/section/local', '/county/wicklow', '/contributors', '/plus'] as $path) {
+    check('canonical on ' . $path, $canonOf($path) === $base . ($path === '/' ? '/' : $path), $canonOf($path));
+}
+check('a query parameter that changes the page is kept',
+    $canonOf('/notices?county=Waterford') === $base . '/notices?county=Waterford', $canonOf('/notices?county=Waterford'));
+check('tracking parameters are stripped from the canonical',
+    $canonOf('/notices?county=Waterford&utm_source=facebook&fbclid=abc&gclid=xyz') === $base . '/notices?county=Waterford');
+check('parameter order does not create a second address',
+    $canonOf('/notices?county=Cork&page=2') === $canonOf('/notices?page=2&county=Cork'), $canonOf('/notices?county=Cork&page=2'));
+check('a search page canonicalises to the bare search page',
+    $canonOf('/search?q=bray') === $base . '/search');
+
+
 check('robots.txt points at both sitemaps by absolute address', str_contains($robots, 'Sitemap: ' . $base . '/sitemap.xml') && str_contains($robots, 'Sitemap: ' . $base . '/news-sitemap.xml'));
 [$s, $settingsNow] = http('GET', '/api/admin/settings');
 $indexNowKey = (string)($settingsNow['_indexnow']['value'] ?? '');

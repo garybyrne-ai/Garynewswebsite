@@ -173,3 +173,31 @@ function article_body(string $body, bool $sponsored = false): string
     // If the pattern ever gives up on a pathological body, show the text rather than nothing.
     return nl2br(is_string($out) ? $out : $escaped);
 }
+
+/**
+ * The address this page should be indexed under.
+ *
+ * Built from the real request, because a page's identity includes the query parameters
+ * that change what it shows: /notices?county=Waterford is a different page from /notices
+ * and ranks on its own. Everything else is dropped, so a visit carrying utm_source,
+ * fbclid or a session id still points at the one clean address.
+ *
+ * Parameters are sorted, so ?county=Cork&page=2 and ?page=2&county=Cork agree.
+ */
+function canonical_url(?string $requestUri = null): string
+{
+    $uri = $requestUri ?? (string)($_SERVER['REQUEST_URI'] ?? '/');
+    $path = parse_url($uri, PHP_URL_PATH) ?: '/';
+    // Only parameters that genuinely change the page. Anything else is tracking or noise.
+    $keep = ['county', 'page', 'kind'];
+    parse_str((string)parse_url($uri, PHP_URL_QUERY), $params);
+    $clean = [];
+    foreach ($keep as $k) {
+        $v = $params[$k] ?? null;
+        if (is_string($v) && trim($v) !== '' && $v !== '1') {
+            $clean[$k] = $v;
+        }
+    }
+    ksort($clean);
+    return absolute_url($path . ($clean ? '?' . http_build_query($clean) : ''));
+}
