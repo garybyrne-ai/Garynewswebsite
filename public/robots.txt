@@ -1,0 +1,23 @@
+# ME News Ireland
+#
+# This file exists to overwrite a stale robots.txt that Cloudways' nginx was serving
+# before PHP ever ran, which advertised the sitemap with a relative path that Google
+# ignores. nginx serves a real file in the webroot ahead of the application, so the
+# only way to correct it is to replace it.
+#
+# Apache (public/.htaccess) and the development router both route /robots.txt to the
+# application instead, so the generated, domain-aware version is still what serves
+# everywhere except an nginx front end. Delete this file to use that everywhere.
+#
+# If the site ever moves domain, update the two Sitemap lines below or delete this file.
+
+User-agent: *
+Allow: /
+Disallow: /dashboard
+Disallow: /newsroom
+Disallow: /api/
+Disallow: /billing/
+Disallow: /ads/
+
+Sitemap: https://www.menews.ie/sitemap.xml
+Sitemap: https://www.menews.ie/news-sitemap.xml
